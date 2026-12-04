@@ -1,760 +1,903 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'firebase_config.dart';
+import 'firebase_options.dart';
 import 'store.dart';
 import 'student.dart';
 
-const navy = Color(0xFF0F1B2D);
-const navy2 = Color(0xFF1B2F4E);
-const amber = Color(0xFFF5A623);
-const appName = 'Maverick Hostel';
-const tagline = 'Hostel Management System';
-
-const modColor = <String, Color>{
-  'students': Color(0xFF4F46E5), 'rooms': Color(0xFF0EA5E9), 'payments': Color(0xFF10B981),
-  'attendance': Color(0xFF8B5CF6), 'food': Color(0xFFF97316), 'staff': Color(0xFF14B8A6),
-  'complaints': Color(0xFFEF4444), 'notices': Color(0xFFF59E0B), 'visitors': Color(0xFF475569), 'requests': Color(0xFFEC4899),
-};
-
-Color shade(Color c, [double t = .28]) => Color.lerp(c, Colors.black, t)!;
-String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
-double iv(double v, double a, double b) => ((v - a) / (b - a)).clamp(0.0, 1.0).toDouble();
-Widget orb(double s, Color c) => Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, color: c));
-
-void go(BuildContext c, Widget p) => Navigator.push(
-      c,
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (_, a, __) => p,
-        transitionsBuilder: (_, a, __, child) => FadeTransition(
-          opacity: a,
-          child: SlideTransition(
-            position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-            child: child,
-          ),
-        ),
-      ),
-    );
+const Color navy = Color(0xFF0F2942);
+const Color teal = Color(0xFF0D9488);
+const RoundedRectangleBorder _sheetShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Firebase.initializeApp(options: firebaseOptions);
-    Store.i.init();
-  } catch (e) {
-    runApp(MaterialApp(home: Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Firebase setup error:\n$e', textAlign: TextAlign.center))))));
-    return;
-  }
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  Store.i.init();
   runApp(const HostelApp());
 }
 
-/// Fade + slide-up entrance. Higher [i] = slightly later.
-class Reveal extends StatelessWidget {
-  final Widget child;
-  final int i;
-  const Reveal(this.child, {this.i = 0, super.key});
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: Duration(milliseconds: 400 + i * 90),
-        curve: Curves.easeOutCubic,
-        builder: (_, v, ch) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 24 * (1 - v)), child: ch)),
-        child: child,
-      );
-}
+class HostelApp extends StatelessWidget {
+  const HostelApp({super.key});
 
-class Backdrop extends StatelessWidget {
-  final Widget child;
-  const Backdrop({required this.child, super.key});
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [navy, navy2, Color(0xFF0B4A6F)]),
-        ),
-        child: Stack(children: [
-          Positioned(top: -80, right: -60, child: orb(260, amber.withAlpha(36))),
-          Positioned(bottom: -100, left: -80, child: orb(300, Colors.white.withAlpha(14))),
-          child,
-        ]),
-      );
-}
-
-class Logo extends StatelessWidget {
-  final double size;
-  const Logo({this.size = 80, super.key});
   @override
   Widget build(BuildContext context) {
-    final r = BorderRadius.circular(size * .26);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(borderRadius: r, boxShadow: [BoxShadow(color: amber.withAlpha(70), blurRadius: size * .35)]),
-      child: ClipRRect(borderRadius: r, child: Image.asset('assets/icon.png', fit: BoxFit.cover)),
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'SEU Smart Hostel',
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: navy),
+      ),
+      home: ListenableBuilder(
+        listenable: Store.i,
+        builder: (_, __) {
+          final r = Store.i.role;
+          if (r.isEmpty) return const LoginPage();
+          if (r == 'student') return const StudentHome();
+          return const StaffShell();
+        },
+      ),
     );
   }
 }
 
-class HostelApp extends StatefulWidget {
-  const HostelApp({super.key});
-  @override
-  State<HostelApp> createState() => _HostelAppState();
-}
-
-class _HostelAppState extends State<HostelApp> {
-  bool booted = false;
-
-  ThemeData _theme(Brightness b) => ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: navy, secondary: amber, brightness: b),
-        scaffoldBackgroundColor: b == Brightness.light ? const Color(0xFFF3F5F9) : const Color(0xFF0B1220),
-      );
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Store.i,
-        builder: (_, __) => MaterialApp(
-          title: appName,
-          debugShowCheckedModeBanner: false,
-          theme: _theme(Brightness.light),
-          darkTheme: _theme(Brightness.dark),
-          home: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 500),
-            child: !booted
-                ? Splash(key: const ValueKey('s'), onDone: () => setState(() => booted = true))
-                : Store.i.role.isEmpty
-                    ? const LoginPage(key: ValueKey('l'))
-                    : Store.i.role == 'student'
-                        ? const StudentHome(key: ValueKey('st'))
-                        : const HomePage(key: ValueKey('h')),
-          ),
-        ),
-      );
-}
-
-class Splash extends StatefulWidget {
-  final VoidCallback onDone;
-  const Splash({required this.onDone, super.key});
-  @override
-  State<Splash> createState() => _SplashState();
-}
-
-class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
-  late final AnimationController ac = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..forward();
-
-  @override
-  void initState() {
-    super.initState();
-    Future.delayed(const Duration(milliseconds: 2700), () {
-      if (mounted) widget.onDone();
-    });
-  }
-
-  @override
-  void dispose() {
-    ac.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Backdrop(
-          child: Center(
-            child: AnimatedBuilder(
-              animation: ac,
-              builder: (_, __) {
-                final logo = Curves.elasticOut.transform(iv(ac.value, 0, .6));
-                final text = Curves.easeOut.transform(iv(ac.value, .4, .85));
-                return Column(mainAxisSize: MainAxisSize.min, children: [
-                  Transform.scale(scale: logo, child: Opacity(opacity: iv(ac.value, 0, .25), child: const Logo(size: 124))),
-                  const SizedBox(height: 28),
-                  Opacity(
-                    opacity: text,
-                    child: Transform.translate(
-                      offset: Offset(0, 20 * (1 - text)),
-                      child: Column(children: [
-                        const Text(appName, style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                        const SizedBox(height: 6),
-                        Text(tagline.toUpperCase(), style: const TextStyle(color: amber, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 3)),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 44),
-                  SizedBox(
-                    width: 120,
-                    child: LinearProgressIndicator(value: ac.value, minHeight: 4, borderRadius: BorderRadius.circular(4), color: amber, backgroundColor: Colors.white24),
-                  ),
-                ]);
-              },
-            ),
-          ),
-        ),
-      );
-}
-
+// =========================================================
+// LOGIN + OTP FORGOT PASSWORD + STUDENT REGISTRATION
+// =========================================================
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
+
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final u = TextEditingController(text: 'admin'), p = TextEditingController();
-  bool hide = true, busy = false;
+  String role = 'student';
+  final u = TextEditingController(text: '2211221122');
+  final p = TextEditingController(text: '123456');
+  bool hidePw = true;
+  bool loading = false;
   String? err;
-  String role = 'admin';
-  static const roles = {'admin': Icons.admin_panel_settings_rounded, 'warden': Icons.supervisor_account_rounded, 'guard': Icons.shield_rounded, 'student': Icons.school_rounded};
 
-  Future<void> _go() async {
-    setState(() {
-      busy = true;
-      err = null;
-    });
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-    final e = await Store.i.login(u.text, p.text);
-    if (e != null) {
-      setState(() {
-        busy = false;
-        err = e;
-      });
-    }
-  }
-
-  InputDecoration _dec(String label, IconData icon, {Widget? suffix, String? error}) => InputDecoration(
+  InputDecoration _dec(String label, IconData icon, {Widget? suffix}) => InputDecoration(
         labelText: label,
-        errorText: error,
         prefixIcon: Icon(icon),
         suffixIcon: suffix,
         filled: true,
-        fillColor: const Color(0xFFF1F4F9),
+        fillColor: const Color(0xFFF1F5F9),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
       );
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Backdrop(
-          child: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(children: [
-                    const Reveal(Logo(size: 92)),
-                    const SizedBox(height: 18),
-                    const Reveal(i: 1, Text(appName, style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 1))),
-                    const SizedBox(height: 4),
-                    Reveal(i: 1, Text(tagline.toUpperCase(), style: const TextStyle(color: amber, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 3))),
-                    const SizedBox(height: 28),
-                    Reveal(
-                      i: 2,
-                      Theme(
-                        data: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: navy, secondary: amber)),
-                        child: Container(
-                          padding: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(28),
-                            boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 40, offset: const Offset(0, 20))],
-                          ),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            const Text('Welcome back', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
-                            const SizedBox(height: 2),
-                            const Text('Sign in to continue', style: TextStyle(color: Colors.black54)),
-                            const SizedBox(height: 16),
-                            Wrap(spacing: 8, children: [
-                              for (final e in roles.entries)
-                                ChoiceChip(
-                                  avatar: Icon(e.value, size: 18),
-                                  label: Text(cap(e.key)),
-                                  selected: role == e.key,
-                                  onSelected: (_) => setState(() {
-                                    role = e.key;
-                                    u.text = e.key == 'student' ? '' : e.key;
-                                    p.clear();
-                                    err = null;
-                                  }),
-                                ),
-                            ]),
-                            const SizedBox(height: 16),
-                            TextField(controller: u, decoration: _dec(role == 'student' ? 'Student ID' : 'Username', Icons.person_rounded)),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: p,
-                              obscureText: hide,
-                              onSubmitted: (_) => busy ? null : _go(),
-                              decoration: _dec('Password', Icons.lock_rounded,
-                                  error: err,
-                                  suffix: IconButton(icon: Icon(hide ? Icons.visibility_rounded : Icons.visibility_off_rounded), onPressed: () => setState(() => hide = !hide))),
-                            ),
-                            const SizedBox(height: 18),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 52,
-                              child: FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: navy, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                                onPressed: busy ? null : _go,
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 250),
-                                  child: busy
-                                      ? const SizedBox(key: ValueKey('b'), width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-                                      : const Text('Login', key: ValueKey('t'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Center(child: Text(role == 'student' ? 'Demo: 2024100000196 / student123' : 'Demo password: ${role}123', style: const TextStyle(fontSize: 12, color: Colors.black45))),
-                            if (role == 'student') Center(child: TextButton(onPressed: () => go(context, const RegisterPage()), child: const Text('New student? Register here'))),
-                          ]),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    const Reveal(i: 3, Text('Team Maverick · CSE346.6', style: TextStyle(color: Colors.white54, fontSize: 12))),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
-  String _greet() {
-    final h = DateTime.now().hour;
-    return h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Store.i;
-    const statIcons = [Icons.school_rounded, Icons.meeting_room_rounded, Icons.payments_rounded, Icons.report_problem_rounded, Icons.security_rounded, Icons.badge_rounded, Icons.how_to_reg_rounded];
-    const statColors = [Color(0xFF4F46E5), Color(0xFF0EA5E9), Color(0xFFEF4444), Color(0xFFF97316), Color(0xFF475569), Color(0xFF14B8A6), Color(0xFF8B5CF6)];
-    return ListenableBuilder(
-      listenable: s,
-      builder: (c, _) {
-        final mods = s.visible;
-        final stats = s.stats.entries.toList();
-        return Scaffold(
-          body: CustomScrollView(slivers: [
-            SliverToBoxAdapter(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-                child: Backdrop(
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 14, 12, 26),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          const Logo(size: 46),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(_greet(), style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                              Text('Welcome, ${cap(s.role)}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                            ]),
-                          ),
-                          IconButton(tooltip: 'Logout', onPressed: s.logout, icon: const Icon(Icons.logout_rounded, color: Colors.white)),
-                        ]),
-                        const SizedBox(height: 18),
-                        Text('$appName  •  ${today()}', style: const TextStyle(color: Colors.white60, fontSize: 12, letterSpacing: .5)),
-                      ]),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (s.role == 'admin')
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 118,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 16, 4, 0),
-                    itemCount: stats.length,
-                    itemBuilder: (_, i) => Reveal(
-                      i: i,
-                      Container(
-                        width: 142,
-                        margin: const EdgeInsets.only(right: 12),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [statColors[i], shade(statColors[i])]),
-                        ),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          Icon(statIcons[i], color: Colors.white70, size: 22),
-                          Text(stats[i].value, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                          Text(stats[i].key, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                        ]),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            const SliverToBoxAdapter(
-              child: Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, 10), child: Text('Modules', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: 1.05),
-                delegate: SliverChildBuilderDelegate((c, i) => Reveal(i: i, ModuleTile(mods[i])), childCount: mods.length),
-              ),
-            ),
-          ]),
-        );
-      },
-    );
-  }
-}
-
-class ModuleTile extends StatelessWidget {
-  final Module m;
-  const ModuleTile(this.m, {super.key});
-  @override
-  Widget build(BuildContext context) {
-    final col = modColor[m.id] ?? navy;
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: InkWell(
-        onTap: () => go(context, ModulePage(m)),
-        child: Stack(children: [
-          Positioned(top: -30, right: -30, child: orb(100, col.withAlpha(28))),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), gradient: LinearGradient(colors: [col, shade(col)])),
-                child: Icon(m.icon, color: Colors.white),
-              ),
-              const Spacer(),
-              Text(m.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text('${m.rows.length} records', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-Widget? badge(Rec r) {
-  final s = r['status'] ?? r['flag'];
-  if (s == null || s.isEmpty) return null;
-  const good = ['Paid', 'Present', 'Served', 'Resolved', 'Normal', 'Approved'];
-  const bad = ['Unpaid', 'Absent', 'Pending', 'Incident', 'Rejected'];
-  final c = good.contains(s) ? const Color(0xFF16A34A) : (bad.contains(s) ? const Color(0xFFDC2626) : const Color(0xFFD97706));
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(color: c.withAlpha(30), borderRadius: BorderRadius.circular(20)),
-    child: Text(s, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w700)),
-  );
-}
-
-void showReceipt(BuildContext c, Rec r) {
-  Widget kv(String a, String b) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(a, style: const TextStyle(color: Colors.grey)), Text(b, style: const TextStyle(fontWeight: FontWeight.w700))]),
-      );
-  showDialog(
-    context: c,
-    builder: (d) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 700),
-          curve: Curves.elasticOut,
-          builder: (_, v, ch) => Transform.scale(scale: v, child: ch),
-          child: const Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A), size: 64),
-        ),
-        const SizedBox(height: 8),
-        const Text('Payment Receipt', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        Text('#R${r.hashCode.abs() % 100000}', style: const TextStyle(color: Colors.grey)),
-        const Divider(height: 24),
-        kv('Student', r['student'] ?? ''),
-        kv('Month', r['month'] ?? ''),
-        kv('Method', r['method'] ?? ''),
-        kv('Date', r['date'] ?? ''),
-        const Divider(height: 24),
-        kv('Amount', '৳${r['amount']}'),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
-    ),
-  );
-}
-
-class ModulePage extends StatefulWidget {
-  final Module m;
-  final String? title, addTitle;
-  final bool Function(Rec)? filter;
-  final bool canAdd, canDelete;
-  final List<String>? formKeys;
-  final Rec preset;
-  const ModulePage(this.m,
-      {this.title, this.addTitle, this.filter, this.canAdd = true, this.canDelete = true, this.formKeys, this.preset = const <String, String>{}, super.key});
-  @override
-  State<ModulePage> createState() => _ModulePageState();
-}
-
-class _ModulePageState extends State<ModulePage> {
-  String q = '';
-  Module get m => widget.m;
-  Color get col => modColor[m.id] ?? navy;
-  bool get staff => Store.i.role != 'student';
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Store.i,
-        builder: (c, _) {
-          final add = widget.canAdd && m.id != 'requests';
-          final del = widget.canDelete && m.id != 'requests';
-          final title = widget.title ?? m.title;
-          final rows = m.rows
-              .where((r) => (widget.filter?.call(r) ?? true) && (q.isEmpty || r.values.any((v) => v.toLowerCase().contains(q.toLowerCase()))))
-              .toList();
-          if (m.id == 'notices') {
-            rows.sort((a, b) => (b['pinned'] == 'Yes' ? 1 : 0) - (a['pinned'] == 'Yes' ? 1 : 0));
-          }
-          return Scaffold(
-            floatingActionButton: add
-                ? FloatingActionButton.extended(
-                    onPressed: () => _form(c),
-                    backgroundColor: col,
-                    foregroundColor: Colors.white,
-                    icon: const Icon(Icons.add_rounded),
-                    label: Text(widget.addTitle ?? 'Add'),
-                  )
-                : null,
-            body: Column(children: [
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [col, shade(col, .4)]),
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 18),
-                    child: Column(children: [
-                      Row(children: [
-                        IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-                        Expanded(child: Text(title, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800))),
-                        if (staff) IconButton(tooltip: 'Copy as CSV', onPressed: () => _csv(c), icon: const Icon(Icons.file_copy_rounded, color: Colors.white)),
-                      ]),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
-                        child: TextField(
-                          onChanged: (v) => setState(() => q = v),
-                          cursorColor: Colors.white,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: InputDecoration(
-                            hintText: 'Search...',
-                            hintStyle: const TextStyle(color: Colors.white70),
-                            prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
-                            filled: true,
-                            fillColor: Colors.white.withAlpha(40),
-                            contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: rows.isEmpty
-                    ? Center(
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(m.icon, size: 72, color: col.withAlpha(90)),
-                          const SizedBox(height: 10),
-                          const Text('Nothing here yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                          if (add) const Text('Tap the button to create one', style: TextStyle(color: Colors.grey)),
-                        ]),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
-                        itemCount: rows.length,
-                        itemBuilder: (c, i) {
-                          final r = rows[i];
-                          final card = Card(
-                            elevation: 0,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                              leading: CircleAvatar(backgroundColor: col.withAlpha(30), child: Icon(m.icon, color: col, size: 20)),
-                              title: Text(r[m.titleKey] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                              subtitle: Text(m.sub(r), maxLines: 3, overflow: TextOverflow.ellipsis),
-                              trailing: badge(r),
-                              onTap: () => _tap(c, r),
-                            ),
-                          );
-                          if (!del) return card;
-                          return Dismissible(
-                            key: ObjectKey(r),
-                            direction: DismissDirection.endToStart,
-                            background: Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 22),
-                              decoration: BoxDecoration(color: const Color(0xFFDC2626), borderRadius: BorderRadius.circular(18)),
-                              child: const Icon(Icons.delete_rounded, color: Colors.white),
-                            ),
-                            onDismissed: (_) => Store.i.remove(m, r),
-                            child: card,
-                          );
-                        },
-                      ),
-              ),
-            ]),
-          );
-        },
-      );
-
-  void _tap(BuildContext c, Rec r) {
-    if (m.id == 'payments') {
-      if (r['status'] == 'Paid') {
-        showReceipt(c, r);
+  void _selectRole(String r) {
+    setState(() {
+      role = r;
+      err = null;
+      if (r == 'student') {
+        u.text = '2211221122';
+        p.text = '123456';
       } else {
-        _pay(c, r);
+        u.text = r;
+        p.text = '${r}123';
       }
-    } else if (m.id == 'complaints' && staff) {
-      const s = ['Pending', 'In progress', 'Resolved'];
-      r['status'] = s[(s.indexOf(r['status']!) + 1) % 3];
-      Store.i.save(m, r);
-    } else if (m.id == 'requests' && r['status'] == 'Pending') {
-      _decide(c, r);
-    }
+    });
   }
 
-  static const _sheetShape = RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)));
-
-  void _csv(BuildContext c) {
-    String q(String? v) => '"${(v ?? '').replaceAll('"', '""')}"';
-    final head = m.fields.map((f) => q(f.label)).join(',');
-    final body = m.rows.map((r) => m.fields.map((f) => q(r[f.key])).join(',')).join('\n');
-    Clipboard.setData(ClipboardData(text: '$head\n$body'));
-    ScaffoldMessenger.of(c).showSnackBar(const SnackBar(behavior: SnackBarBehavior.floating, content: Text('CSV copied to clipboard')));
+  Future<void> _submit() async {
+    setState(() {
+      loading = true;
+      err = null;
+    });
+    final res = await Store.i.login(u.text, p.text);
+    if (!mounted) return;
+    setState(() {
+      loading = false;
+      err = res;
+    });
   }
 
-  void _pay(BuildContext c, Rec r) {
-    final opts = staff ? ['Cash', 'bKash', 'Nagad', 'Card'] : ['bKash', 'Nagad', 'Card'];
-    var method = opts.first;
-    final amt = n(r['due']) > 0 ? r['due'] : r['amount'];
+  // 6-Digit OTP Forgot Password Flow
+  void _forgotPassword() {
+    final sidCtl = TextEditingController(text: role == 'student' ? u.text.trim() : '');
+    final phoneCtl = TextEditingController();
+    final otpCtl = TextEditingController();
+    final newPwCtl = TextEditingController();
+    final confirmPwCtl = TextEditingController();
+
+    bool otpSent = false;
+    bool busy = false;
+    bool obscure = true;
+    String? demoOtp;
+    String? maskedPhone;
+    String? dialogErr;
+
     showModalBottomSheet(
-      context: c,
-      showDragHandle: true,
-      shape: _sheetShape,
-      builder: (sheet) => StatefulBuilder(
-        builder: (sheet, set) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Pay ৳$amt', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-            Text('${r['month']} hostel fee', style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 16),
-            const Text('Payment method', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [for (final o in opts) ChoiceChip(label: Text(o), selected: method == o, onSelected: (_) => set(() => method = o))]),
-            const SizedBox(height: 8),
-            const Text('Demo mode: no real money is moved.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: col, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: () {
-                  r['status'] = 'Paid';
-                  r['due'] = '0';
-                  r['method'] = method;
-                  r['date'] = today();
-                  Store.i.save(m, r);
-                  Navigator.pop(sheet);
-                  showReceipt(c, r);
-                },
-                child: const Text('Confirm payment', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  void _decide(BuildContext c, Rec r) {
-    final room = TextEditingController();
-    String? error;
-    showModalBottomSheet(
-      context: c,
+      context: context,
       isScrollControlled: true,
       showDragHandle: true,
       shape: _sheetShape,
       builder: (sheet) => StatefulBuilder(
         builder: (sheet, set) => Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(r['name'] ?? '', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text('ID ${r['sid']} • ${r['dept']} • Sem ${r['semester']}'),
-            Text('Phone ${r['phone']} • Guardian ${r['guardian']}'),
-            const SizedBox(height: 14),
-            TextField(
-              controller: room,
-              decoration: InputDecoration(labelText: 'Assign room no (optional)', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
-            ),
-            if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w600))),
-            const SizedBox(height: 16),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: const Color(0xFFDC2626)),
-                  onPressed: () {
-                    Store.i.reject(r);
-                    Navigator.pop(sheet);
-                  },
-                  child: const Text('Reject'),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.verified_user_rounded, color: navy),
+                SizedBox(width: 10),
+                Text('Reset Password via OTP', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 6),
+              Text(
+                otpSent
+                    ? 'Enter the 6-digit OTP sent to $maskedPhone and set a new password.'
+                    : 'Verify your Student ID and registered phone number to get a 6-digit OTP.',
+                style: const TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+
+              if (otpSent && demoOtp != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFF10B981)),
+                  ),
+                  child: Row(children: [
+                    const Icon(Icons.sms_rounded, color: Color(0xFF059669)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Demo SMS ($maskedPhone): Your SEU Hostel OTP is $demoOtp (Valid 2 min)',
+                        style: const TextStyle(color: Color(0xFF065F46), fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                  ]),
+                ),
+
+              if (!otpSent) ...[
+                TextField(controller: sidCtl, decoration: _dec('Student ID', Icons.badge_rounded)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phoneCtl,
+                  keyboardType: TextInputType.phone,
+                  decoration: _dec('Registered Phone Number', Icons.phone_rounded),
+                ),
+              ] else ...[
+                TextField(
+                  controller: otpCtl,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: _dec('6-Digit OTP Code', Icons.pin_rounded),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: newPwCtl,
+                  obscureText: obscure,
+                  decoration: _dec(
+                    'New Password (min 6 chars)',
+                    Icons.lock_reset_rounded,
+                    suffix: IconButton(
+                      icon: Icon(obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded),
+                      onPressed: () => set(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: confirmPwCtl,
+                  obscureText: obscure,
+                  decoration: _dec('Confirm New Password', Icons.lock_outline_rounded),
+                ),
+              ],
+
+              if (dialogErr != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(dialogErr!, style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w600)),
+                ),
+              const SizedBox(height: 16),
+
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: navy,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          if (!otpSent) {
+                            set(() {
+                              busy = true;
+                              dialogErr = null;
+                            });
+                            final res = await Store.i.requestPasswordOtp(sidCtl.text, phoneCtl.text);
+                            if (!sheet.mounted) return;
+                            set(() {
+                              busy = false;
+                              if (res.error != null) {
+                                dialogErr = res.error;
+                              } else {
+                                otpSent = true;
+                                demoOtp = res.otp;
+                                maskedPhone = res.maskedPhone;
+                              }
+                            });
+                          } else {
+                            if (newPwCtl.text != confirmPwCtl.text) {
+                              set(() => dialogErr = 'Passwords do not match');
+                              return;
+                            }
+                            set(() {
+                              busy = true;
+                              dialogErr = null;
+                            });
+                            final e = await Store.i.verifyOtpAndResetPassword(sidCtl.text, otpCtl.text, newPwCtl.text);
+                            if (!sheet.mounted) return;
+                            if (e != null) {
+                              set(() {
+                                busy = false;
+                                dialogErr = e;
+                              });
+                            } else {
+                              Navigator.pop(sheet);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Password reset successful! You can log in now.')),
+                              );
+                            }
+                          }
+                        },
+                  child: busy
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                      : Text(otpSent ? 'Verify OTP & Update Password' : 'Send OTP',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
+              if (otpSent)
+                Center(
+                  child: TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            set(() {
+                              busy = true;
+                              dialogErr = null;
+                            });
+                            final res = await Store.i.requestPasswordOtp(sidCtl.text, phoneCtl.text);
+                            if (!sheet.mounted) return;
+                            set(() {
+                              busy = false;
+                              if (res.error != null) {
+                                dialogErr = res.error;
+                              } else {
+                                demoOtp = res.otp;
+                                otpCtl.clear();
+                              }
+                            });
+                          },
+                    child: const Text('Resend OTP'),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openRegister() {
+    final ctls = {
+      'sid': TextEditingController(),
+      'name': TextEditingController(),
+      'dept': TextEditingController(text: 'CSE'),
+      'semester': TextEditingController(text: '1st'),
+      'age': TextEditingController(text: '20'),
+      'phone': TextEditingController(),
+      'address': TextEditingController(),
+      'guardian': TextEditingController(),
+      'pw': TextEditingController(),
+    };
+    String gender = 'Male';
+    String? regErr;
+    bool busy = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: _sheetShape,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, set) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('New Student Registration', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              TextField(controller: ctls['sid'], decoration: _dec('Student ID', Icons.badge_rounded)),
+              const SizedBox(height: 10),
+              TextField(controller: ctls['name'], decoration: _dec('Full Name', Icons.person_rounded)),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: ctls['dept'], decoration: _dec('Department', Icons.school_rounded))),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: ctls['semester'], decoration: _dec('Semester', Icons.timeline_rounded))),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: gender,
+                    items: ['Male', 'Female'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                    onChanged: (v) => set(() => gender = v!),
+                    decoration: _dec('Gender', Icons.wc_rounded),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: ctls['age'], decoration: _dec('Age', Icons.cake_rounded))),
+              ]),
+              const SizedBox(height: 10),
+              TextField(controller: ctls['phone'], decoration: _dec('Phone Number (Used for OTP)', Icons.phone_rounded)),
+              const SizedBox(height: 10),
+              TextField(controller: ctls['guardian'], decoration: _dec('Guardian Phone', Icons.contact_phone_rounded)),
+              const SizedBox(height: 10),
+              TextField(controller: ctls['address'], decoration: _dec('Home Address', Icons.home_rounded)),
+              const SizedBox(height: 10),
+              TextField(controller: ctls['pw'], obscureText: true, decoration: _dec('Create Password (min 6)', Icons.lock_rounded)),
+              if (regErr != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(regErr!, style: const TextStyle(color: Colors.red))),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
                 child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: col),
-                  onPressed: () {
-                    final e = Store.i.approve(r, room.text.trim());
-                    if (e != null) {
-                      set(() => error = e);
-                    } else {
-                      Navigator.pop(sheet);
-                    }
-                  },
-                  child: const Text('Approve'),
+                  style: FilledButton.styleFrom(backgroundColor: navy),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          set(() {
+                            busy = true;
+                            regErr = null;
+                          });
+                          final e = await Store.i.register({
+                            'sid': ctls['sid']!.text.trim(),
+                            'name': ctls['name']!.text.trim(),
+                            'dept': ctls['dept']!.text.trim(),
+                            'semester': ctls['semester']!.text.trim(),
+                            'gender': gender,
+                            'age': ctls['age']!.text.trim(),
+                            'phone': ctls['phone']!.text.trim(),
+                            'address': ctls['address']!.text.trim(),
+                            'guardian': ctls['guardian']!.text.trim(),
+                          }, ctls['pw']!.text.trim());
+                          if (!sheet.mounted) return;
+                          if (e != null) {
+                            set(() {
+                              busy = false;
+                              regErr = e;
+                            });
+                          } else {
+                            Navigator.pop(sheet);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Registration submitted! Wait for Admin approval.')),
+                            );
+                          }
+                        },
+                  child: const Text('Submit Registration'),
                 ),
               ),
             ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FA),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              elevation: 4,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const CircleAvatar(
+                    radius: 30,
+                    backgroundColor: navy,
+                    child: Icon(Icons.apartment_rounded, color: Colors.white, size: 32),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('SEU Smart Hostel', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: navy)),
+                  const Text('Role-Based Management Portal', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  const SizedBox(height: 18),
+                  Wrap(
+                    spacing: 8,
+                    children: ['student', 'admin', 'warden', 'guard'].map((r) {
+                      final active = role == r;
+                      return ChoiceChip(
+                        label: Text(r[0].toUpperCase() + r.substring(1)),
+                        selected: active,
+                        selectedColor: navy,
+                        labelStyle: TextStyle(color: active ? Colors.white : navy, fontWeight: FontWeight.w700),
+                        onSelected: (_) => _selectRole(r),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  TextField(
+                    controller: u,
+                    decoration: _dec(role == 'student' ? 'Student ID' : 'Username', Icons.person_rounded),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: p,
+                    obscureText: hidePw,
+                    decoration: _dec(
+                      'Password',
+                      Icons.lock_rounded,
+                      suffix: IconButton(
+                        icon: Icon(hidePw ? Icons.visibility_rounded : Icons.visibility_off_rounded),
+                        onPressed: () => setState(() => hidePw = !hidePw),
+                      ),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  if (err != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(err!, style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w600)),
+                    ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: navy,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: loading ? null : _submit,
+                      child: loading
+                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                          : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    TextButton(onPressed: _forgotPassword, child: const Text('Forgot Password (OTP)?')),
+                    TextButton(onPressed: _openRegister, child: const Text('New Student?')),
+                  ]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =========================================================
+// STAFF SHELL (ADMIN / WARDEN / GUARD)
+// =========================================================
+class StaffShell extends StatelessWidget {
+  const StaffShell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Store.i,
+      builder: (context, _) {
+        final s = Store.i;
+        final activeSos = s.mods['sos']!.rows.where((x) => x['status'] == 'Active').toList();
+        final unread = s.unreadNotifCount;
+
+        return Scaffold(
+          backgroundColor: const Color(0xFFF4F6FA),
+          appBar: AppBar(
+            backgroundColor: navy,
+            foregroundColor: Colors.white,
+            title: Text('${s.role.toUpperCase()} DASHBOARD', style: const TextStyle(fontWeight: FontWeight.w800)),
+            actions: [
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.notifications_rounded),
+                    onPressed: () => _openStaffNotifs(context, s),
+                  ),
+                  if (unread > 0)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
+                        child: Text('$unread', style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                ],
+              ),
+              IconButton(icon: const Icon(Icons.logout_rounded), onPressed: s.logout),
+            ],
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (activeSos.isNotEmpty)
+                InkWell(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ModulePage(m: s.mods['sos']!))),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDC2626),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.sos_rounded, color: Colors.white, size: 30),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '${activeSos.length} ACTIVE SOS ALERT(S): ${activeSos.first['name']} (Room ${activeSos.first['room']}) — Tap to respond!',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+
+              // Quick Stats Row
+              Row(children: [
+                _stat('Students', '${s.mods['students']!.rows.length}', navy),
+                const SizedBox(width: 10),
+                _stat('Rooms', '${s.mods['rooms']!.rows.length}', teal),
+                const SizedBox(width: 10),
+                _stat('Pending SOS', '${activeSos.length}', const Color(0xFFDC2626)),
+              ]),
+              const SizedBox(height: 16),
+
+              // Modules Grid
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.35,
+                ),
+                itemCount: s.visibleMods.length,
+                itemBuilder: (_, idx) {
+                  final m = s.visibleMods[idx];
+                  return InkWell(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ModulePage(m: m))),
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: m.color.withAlpha(55)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                            CircleAvatar(backgroundColor: m.color.withAlpha(30), child: Icon(m.icon, color: m.color)),
+                            Text('${m.rows.length}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: m.color)),
+                          ]),
+                          Text(m.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _stat(String label, String val, Color c) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(val, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: c)),
+            Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      );
+
+  void _openStaffNotifs(BuildContext c, Store s) {
+    s.markAllNotifsRead();
+    final list = s.myNotifications;
+    showModalBottomSheet(
+      context: c,
+      showDragHandle: true,
+      shape: _sheetShape,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Role Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          if (list.isEmpty)
+            const Padding(padding: EdgeInsets.all(16), child: Text('No notifications yet.'))
+          else
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: list.length,
+                itemBuilder: (_, idx) {
+                  final n = list[idx];
+                  return ListTile(
+                    leading: Icon(
+                      n['urgent'] == 'true' ? Icons.warning_rounded : Icons.notifications_rounded,
+                      color: n['urgent'] == 'true' ? const Color(0xFFDC2626) : navy,
+                    ),
+                    title: Text(n['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${n['body']}\n${n['time']}'),
+                    isThreeLine: true,
+                  );
+                },
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+// =========================================================
+// GENERIC + SPECIALIZED MODULE PAGE (WITH ZERO-KNOWLEDGE ADMIN)
+// =========================================================
+class ModulePage extends StatefulWidget {
+  final Mod m;
+  const ModulePage({super.key, required this.m});
+
+  @override
+  State<ModulePage> createState() => _ModulePageState();
+}
+
+class _ModulePageState extends State<ModulePage> {
+  String q = '';
+
+  Mod get m => widget.m;
+  Color get col => m.color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Store.i,
+      builder: (context, _) {
+        final role = Store.i.role;
+        final canAdd = m.canAdd.contains(role);
+        final rows = m.rows.where((r) {
+          if (q.trim().isEmpty) return true;
+          return r.values.any((v) => v.toLowerCase().contains(q.toLowerCase()));
+        }).toList();
+
+        return Scaffold(
+          backgroundColor: const Color(0xFFF4F6FA),
+          appBar: AppBar(
+            backgroundColor: col,
+            foregroundColor: Colors.white,
+            title: Text(m.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          floatingActionButton: canAdd
+              ? FloatingActionButton.extended(
+                  backgroundColor: col,
+                  foregroundColor: Colors.white,
+                  onPressed: () => _openEditor(context, null),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add New'),
+                )
+              : null,
+          body: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: TextField(
+                onChanged: (v) => setState(() => q = v),
+                decoration: InputDecoration(
+                  hintText: 'Search ${m.title}...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            Expanded(
+              child: rows.isEmpty
+                  ? const Center(child: Text('No records found.', style: TextStyle(color: Colors.grey)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
+                      itemCount: rows.length,
+                      itemBuilder: (_, idx) => _buildRowCard(context, rows[idx]),
+                    ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _buildRowCard(BuildContext c, Rec r) {
+    final role = Store.i.role;
+    final titleKey = m.fields.isNotEmpty ? m.fields[0].key : '';
+    final subKey = m.fields.length > 1 ? m.fields[1].key : '';
+    final title = r[titleKey] ?? 'Record';
+    final sub = r[subKey] ?? '';
+    final status = r['status'] ?? '';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          if (m.id == 'students') {
+            _showStudentDetails(c, r);
+          } else if (m.canEdit.contains(role)) {
+            _openEditor(c, r);
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('$title ${sub.isNotEmpty ? "• $sub" : ""}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+              if (status.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: col.withAlpha(25), borderRadius: BorderRadius.circular(20)),
+                  child: Text(status, style: TextStyle(color: col, fontWeight: FontWeight.w700, fontSize: 12)),
+                ),
+            ]),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: m.fields.skip(2).take(4).map((f) {
+                final val = r[f.key] ?? '';
+                if (val.isEmpty) return const SizedBox.shrink();
+                return Text('${f.label}: $val', style: const TextStyle(color: Colors.black54, fontSize: 12));
+              }).toList(),
+            ),
+            // Quick Contextual Action Buttons
+            _quickActions(c, r, role),
           ]),
         ),
       ),
     );
   }
 
-  void _form(BuildContext c) {
-    final fs = m.fields.where((f) => widget.formKeys == null || widget.formKeys!.contains(f.key)).toList();
-    final ctl = {for (final f in fs) f.key: TextEditingController(text: f.options?.first ?? (f.key == 'date' ? today() : ''))};
-    String? error;
+  Widget _quickActions(BuildContext c, Rec r, String role) {
+    final buttons = <Widget>[];
+
+    if (m.id == 'requests' && r['status'] == 'Pending' && role == 'admin') {
+      buttons.add(FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+        onPressed: () => _approveRegDialog(c, r),
+        child: const Text('Approve'),
+      ));
+      buttons.add(OutlinedButton(
+        onPressed: () => Store.i.rejectRegistration(r),
+        child: const Text('Reject'),
+      ));
+    } else if (m.id == 'sos' && r['status'] != 'Resolved') {
+      buttons.add(FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+        onPressed: () {
+          r['status'] = r['status'] == 'Active' ? 'Responded' : 'Resolved';
+          Store.i.save(m, r);
+        },
+        child: Text(r['status'] == 'Active' ? 'Mark Responded' : 'Mark Resolved'),
+      ));
+    } else if (m.id == 'gatepass') {
+      if (r['status'] == 'Pending' && (role == 'warden' || role == 'admin')) {
+        buttons.add(FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+          onPressed: () => Store.i.updateGatePassStatus(r, 'Approved'),
+          child: const Text('Approve Pass'),
+        ));
+        buttons.add(OutlinedButton(
+          onPressed: () => Store.i.updateGatePassStatus(r, 'Rejected'),
+          child: const Text('Reject'),
+        ));
+      } else if (r['status'] == 'Approved' && (role == 'guard' || role == 'admin')) {
+        buttons.add(FilledButton(
+          onPressed: () => Store.i.updateGatePassStatus(r, 'Exited'),
+          child: const Text('Confirm Gate Exit'),
+        ));
+      } else if (r['status'] == 'Exited' && (role == 'guard' || role == 'admin')) {
+        buttons.add(FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: teal),
+          onPressed: () => Store.i.updateGatePassStatus(r, 'Returned'),
+          child: const Text('Confirm Return'),
+        ));
+      }
+    } else if (m.id == 'parcels' && r['status'] == 'At Gate') {
+      buttons.add(FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF9333EA)),
+        onPressed: () {
+          r['status'] = 'Handed Over';
+          Store.i.save(m, r);
+        },
+        child: const Text('Mark Handed Over'),
+      ));
+    } else if (m.id == 'roomswap' && r['status'] == 'Matched' && (role == 'warden' || role == 'admin')) {
+      buttons.add(FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF6D28D9)),
+        onPressed: () {
+          final e = Store.i.approveRoomSwap(r);
+          ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(e ?? 'Mutual Room Swap completed!')));
+        },
+        child: const Text('Approve Mutual Swap'),
+      ));
+    }
+
+    if (buttons.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(spacing: 8, children: buttons),
+    );
+  }
+
+  void _approveRegDialog(BuildContext c, Rec req) {
+    final roomCtl = TextEditingController();
+    String? err;
+    showDialog(
+      context: c,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: Text('Approve ${req['name']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: roomCtl, decoration: const InputDecoration(labelText: 'Assign Room No (optional)')),
+            if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Colors.red))),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final e = Store.i.approveRegistration(req, roomCtl.text);
+                if (e != null) {
+                  set(() => err = e);
+                } else {
+                  Navigator.pop(d);
+                }
+              },
+              child: const Text('Approve'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Zero-Knowledge Admin Student Details Sheet (Cannot view old password, only reset)
+  void _showStudentDetails(BuildContext c, Rec stu) {
+    final isAdmin = Store.i.role == 'admin';
+    final pwCtl = TextEditingController();
+    final roomCtl = TextEditingController(text: stu['room'] ?? '');
+    final phoneCtl = TextEditingController(text: stu['phone'] ?? '');
+    bool hidePw = true;
+    String? err;
+
     showModalBottomSheet(
       context: c,
       isScrollControlled: true,
@@ -763,51 +906,233 @@ class _ModulePageState extends State<ModulePage> {
       shape: _sheetShape,
       builder: (sheet) => StatefulBuilder(
         builder: (sheet, set) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 20),
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.addTitle ?? 'Add ${m.title}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 14),
-              for (final f in fs)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: f.options != null
-                      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(f.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 6),
-                          Wrap(spacing: 8, runSpacing: 4, children: [
-                            for (final o in f.options!) ChoiceChip(label: Text(o), selected: ctl[f.key]!.text == o, onSelected: (_) => set(() => ctl[f.key]!.text = o)),
-                          ]),
-                        ])
-                      : TextField(
-                          controller: ctl[f.key],
-                          keyboardType: f.number ? TextInputType.number : null,
-                          decoration: InputDecoration(labelText: f.label, filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
-                        ),
+              Row(children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: col,
+                  child: Text(
+                    (stu['name'] ?? '?')[0].toUpperCase(),
+                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                  ),
                 ),
-              if (error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(error!, style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w600))),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: col, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                  onPressed: () {
-                    final r = <String, String>{for (final f in m.fields) f.key: ctl[f.key]?.text.trim() ?? '', ...widget.preset};
-                    final e = Store.i.add(m, r);
-                    if (e != null) {
-                      set(() => error = e);
-                      return;
-                    }
-                    Navigator.pop(sheet);
-                    if (m.id == 'payments' && r['status'] == 'Paid') showReceipt(c, r);
-                  },
-                  child: const Text('Save', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(stu['name'] ?? '', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    Text('ID: ${stu['sid']} • ${stu['dept']} (${stu['semester']})', style: const TextStyle(color: Colors.grey)),
+                  ]),
+                ),
+              ]),
+              const Divider(height: 24),
+              _infoRow('Gender / Age', '${stu['gender']} • ${stu['age']} yrs'),
+              _infoRow('Address', stu['address'] ?? '—'),
+              _infoRow('Guardian', stu['guardian'] ?? '—'),
+              const SizedBox(height: 14),
+              TextField(
+                controller: phoneCtl,
+                decoration: InputDecoration(
+                  labelText: 'Phone Number',
+                  filled: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                 ),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: roomCtl,
+                decoration: InputDecoration(
+                  labelText: 'Assigned Room No',
+                  filled: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+              ),
+              if (isAdmin) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pwCtl,
+                  obscureText: hidePw,
+                  decoration: InputDecoration(
+                    labelText: 'Reset Password (Hidden for Privacy)',
+                    hintText: 'Leave blank to keep current password',
+                    prefixIcon: const Icon(Icons.lock_reset_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(hidePw ? Icons.visibility_rounded : Icons.visibility_off_rounded),
+                      onPressed: () => set(() => hidePw = !hidePw),
+                    ),
+                    filled: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                  ),
+                ),
+              ],
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(err!, style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w600)),
+                ),
+              const SizedBox(height: 18),
+              Row(children: [
+                if (isAdmin)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626), minimumSize: const Size(0, 50)),
+                      icon: const Icon(Icons.delete_rounded),
+                      label: const Text('Remove'),
+                      onPressed: () {
+                        Store.i.remove(m, stu);
+                        Navigator.pop(sheet);
+                      },
+                    ),
+                  ),
+                if (isAdmin) const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: col, minimumSize: const Size(0, 50)),
+                    onPressed: () async {
+                      final newPw = pwCtl.text.trim();
+                      if (isAdmin && newPw.isNotEmpty && newPw.length < 6) {
+                        set(() => err = 'New password must be at least 6 characters');
+                        return;
+                      }
+                      final roomErr = Store.i.updateStudentRoom(stu, roomCtl.text);
+                      if (roomErr != null) {
+                        set(() => err = roomErr);
+                        return;
+                      }
+                      stu['phone'] = phoneCtl.text.trim();
+                      Store.i.save(m, stu);
+                      if (isAdmin && newPw.isNotEmpty) {
+                        await Store.i.setStudentPassword(stu['sid'] ?? '', newPw);
+                      }
+                      if (sheet.mounted) {
+                        Navigator.pop(sheet);
+                        ScaffoldMessenger.of(c).showSnackBar(
+                          SnackBar(
+                            content: Text(newPw.isNotEmpty ? 'Student info & new password saved securely' : 'Student details updated'),
+                          ),
+                        );
+                      }
+                    },
+                    child: const Text('Save Changes'),
+                  ),
+                ),
+              ]),
             ]),
           ),
         ),
       ),
     );
   }
+
+  void _openEditor(BuildContext c, Rec? existing) {
+    final isEdit = existing != null;
+    final canDelete = isEdit && m.canDelete.contains(Store.i.role);
+    final ctls = <String, TextEditingController>{};
+    final dropVals = <String, String>{};
+
+    for (final f in m.fields) {
+      final initVal = existing?[f.key] ??
+          (f.key == 'date'
+              ? Store.i.todayStr()
+              : (f.key == 'time' || f.key == 'arrivedAt' || f.key == 'inTime' ? Store.i.nowTimeStr() : ''));
+      if (f.options != null) {
+        dropVals[f.key] = f.options!.contains(initVal) ? initVal : f.options!.first;
+      } else {
+        ctls[f.key] = TextEditingController(text: initVal);
+      }
+    }
+
+    showModalBottomSheet(
+      context: c,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: _sheetShape,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, set) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${isEdit ? "Edit" : "Add"} ${m.title}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              ...m.fields.map((f) {
+                if (f.options != null) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: DropdownButtonFormField<String>(
+                      value: dropVals[f.key],
+                      items: f.options!.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
+                      onChanged: (v) => set(() => dropVals[f.key] = v!),
+                      decoration: InputDecoration(
+                        labelText: f.label,
+                        filled: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                      ),
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                    controller: ctls[f.key],
+                    maxLines: f.multiline ? 3 : 1,
+                    decoration: InputDecoration(
+                      labelText: f.label,
+                      filled: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              Row(children: [
+                if (canDelete)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626), minimumSize: const Size(0, 48)),
+                      icon: const Icon(Icons.delete_rounded),
+                      label: const Text('Delete'),
+                      onPressed: () {
+                        Store.i.remove(m, existing);
+                        Navigator.pop(sheet);
+                      },
+                    ),
+                  ),
+                if (canDelete) const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: col, minimumSize: const Size(0, 48)),
+                    onPressed: () {
+                      final rec = <String, String>{
+                        if (existing != null && existing['_id'] != null) '_id': existing['_id']!,
+                      };
+                      for (final f in m.fields) {
+                        rec[f.key] = f.options != null ? dropVals[f.key]! : ctls[f.key]!.text.trim();
+                      }
+                      if (isEdit) {
+                        Store.i.save(m, rec);
+                      } else {
+                        Store.i.create(m, rec);
+                      }
+                      Navigator.pop(sheet);
+                    },
+                    child: Text(isEdit ? 'Save Changes' : 'Create Record'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoRow(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          SizedBox(width: 110, child: Text(k, style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.w600))),
+          Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w700))),
+        ]),
+      );
 }
